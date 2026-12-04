@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { MemberShell } from "@/components/member-shell";
 import { membershipRoleLabel, waiverStatusLabel } from "@/lib/membership-labels";
+import { isPrototypeIdentity, localPrototypeEnvironment } from "@/lib/orders/environment";
 import { getCurrentProfile, isActiveMember } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +15,8 @@ export const metadata: Metadata = {
 export default async function AccountPage() {
   const profile = await getCurrentProfile();
   const active = isActiveMember(profile);
+  const showPrototype = active && profile && localPrototypeEnvironment(process.env) &&
+    isPrototypeIdentity(profile.id, profile.email);
 
   return (
     <MemberShell title="Account Status" allowPending>
@@ -41,6 +45,9 @@ export default async function AccountPage() {
             ? "Your account is active. Member-only pages are available from the navigation above."
             : "Complete the digital waiver using the same email address as your TLC account. Member access becomes available after your registration and waiver are connected."}
         </p>
+        {showPrototype && <Link href="/merchandise" className="mt-4 inline-block font-semibold underline">
+          Browse test merchandise
+        </Link>}
         {!active && process.env.NEXT_PUBLIC_SMARTWAIVER_URL ? (
           <a
             href={process.env.NEXT_PUBLIC_SMARTWAIVER_URL}

@@ -61,3 +61,28 @@ The Sanity CLI session check runs independently and does not establish Viewer ac
 For the structured Assignment 10 fixtures, add `--catalog-fixtures` to the
 attended audit. This checks the projected prices, images and variants, the
 Unavailable label, staff-only Studio access, and private HTML/RSC cache headers.
+
+## Local ordering prototype
+
+The opt-in `prototype` command starts a temporary socket-only PostgreSQL server
+and a loopback website with synthetic Supabase Auth and profile responses. It
+applies the existing security migrations plus the guarded order migration,
+tests RLS and concurrent submissions, and removes the isolated database on
+exit. No hosted credentials or endpoints are used. This is a local integration
+harness for the Supabase SQL schema. It does not start the full Supabase stack.
+
+Build the application with the normal local build command. Install or locate
+PostgreSQL server binaries and `psql` outside the application dependencies,
+then run from the website checkout:
+
+```bash
+TLC_PROTOTYPE_PG_BIN=/absolute/path/to/postgresql/bin \
+TLC_PROTOTYPE_PSQL=/absolute/path/to/psql \
+npm --prefix tools/staging-audit run prototype
+```
+
+Pass `-- --database-only` for migration, SQL authorization, rollback and
+concurrency checks without a website build. The browser lane uses installed
+Chrome and writes PNGs under `/tmp/tlc-a11-screenshots`. Set
+`TLC_PROTOTYPE_ARTIFACTS` to another `/tmp/tlc-a11-*` directory if needed. The
+default hosted audit remains read-only and does not run the prototype.

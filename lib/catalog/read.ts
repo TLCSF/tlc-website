@@ -1,6 +1,6 @@
 import {
   nonblank, validAvailability, validOrder, validPrice, validSanityImage, validSku,
-  type CatalogCategory, type CatalogProduct, type CatalogVariant
+  type CatalogCategory, type CatalogPrice, type CatalogProduct, type CatalogVariant
 } from "./model.ts";
 
 type Row = Record<string, unknown>;
@@ -33,7 +33,14 @@ function variant(productId: string, value: unknown): CatalogVariant | undefined 
 
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
-function merchandise(row: Row, skuCounts: Map<string, number>): CatalogProduct | "unpriced" | undefined {
+export type MerchandiseSelection = {
+  product: CatalogProduct;
+  offers: Array<{
+    id: string; label: string; price: CatalogPrice | undefined; available: boolean;
+  }>;
+};
+
+function merchandise(row: Row, skuCounts: Map<string, number>): MerchandiseSelection | "unpriced" | undefined {
   const { id, title, gallery, availability, basePrice } = row;
   if (!protectedId(id)) return undefined;
   const primaryCategory = category(row.primaryCategory);
@@ -55,13 +62,44 @@ function merchandise(row: Row, skuCounts: Map<string, number>): CatalogProduct |
   const price = amounts.length ? (minimum === maximum ? dollars.format(minimum) :
     dollars.format(minimum) + "–" + dollars.format(maximum)) : undefined;
 
-  return {
+  const product: CatalogProduct = {
     id, title, categories: [primaryCategory, ...additional.filter((entry): entry is CatalogCategory => Boolean(entry))],
     description: optionalText(row.description), price,
     images: gallery.map(({url, alt}) => ({url, alt})), availability,
     variants: entries.length > 1 ? entries.map((entry) => entry.label +
       (entry.availability === "unavailable" ? " — Unavailable" : "")) : undefined
   };
+  return {
+    product,
+    offers: entries.map((entry, index) => ({
+      id: entry.id, label: entry.label,
+      price: validPrice(prices[index]) ? prices[index] : undefined,
+      available: availability === "available" && (entry.availability ?? availability) === "available"
+    }))
+  };
+}
+
+function countSkus(rows: Row[]) {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.catalogKind !== "merchandise" || !Array.isArray(row.merchandiseVariants)) continue;
+    for (const entry of row.merchandiseVariants.map(asRow)) {
+      if (validSku(entry.sku)) counts.set(entry.sku, (counts.get(entry.sku) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
+export function readMerchandiseSelections(data: unknown): MerchandiseSelection[] {
+  if (!Array.isArray(data)) return [];
+  const rows = data.map(asRow);
+  const counts = countSkus(rows);
+  return rows.flatMap((row) => {
+    if (row.published !== true || row.memberOnly !== true ||
+      row.catalogKind !== "merchandise" || row.catalogVisible !== true) return [];
+    const result = merchandise(row, counts);
+    return result && result !== "unpriced" ? [result] : [];
+  });
 }
 
 function legacy(row: Row): CatalogProduct | undefined {
@@ -88,14 +126,7 @@ export async function readCatalog(authorized: boolean, fetchRows: () => Promise<
       return { status: "unavailable" };
     }
     const rows = response.data.map(asRow);
-    const skuCounts = new Map<string, number>();
-    for (const row of rows) {
-      if (row.catalogKind !== "merchandise" || !Array.isArray(row.merchandiseVariants)) continue;
-      for (const entry of row.merchandiseVariants.map(asRow)) {
-        if (validSku(entry.sku)) skuCounts.set(entry.sku, (skuCounts.get(entry.sku) || 0) + 1);
-      }
-    }
-
+    const skuCounts = countSkus(rows);
     rows.sort((a, b) => {
       const orderA = validOrder(a.sortOrder) ? a.sortOrder : Number.NEGATIVE_INFINITY;
       const orderB = validOrder(b.sortOrder) ? b.sortOrder : Number.NEGATIVE_INFINITY;
@@ -112,7 +143,7 @@ export async function readCatalog(authorized: boolean, fetchRows: () => Promise<
       const product = row.catalogKind === "merchandise" ? merchandise(row, skuCounts) :
         row.catalogKind == null ? legacy(row) : undefined;
       if (product === "unpriced") continue;
-      if (product) products.push(product);
+      if (product) products.push("product" in product ? product.product : product);
       else malformed = true;
     }
     if (malformed) invalid();
