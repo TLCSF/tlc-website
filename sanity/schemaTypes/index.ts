@@ -1,3 +1,5 @@
+import { catalogCategory } from "./catalogCategory";
+import { catalogPrice, catalogVariant } from "./catalogVariant";
 import { announcement } from "./announcement";
 import { blogPost } from "./blogPost";
 import { blockContent } from "./blockContent";
@@ -17,6 +19,9 @@ export const schemaTypes = [
   educationArticle,
   dosageGuideEntry,
   menuProduct,
+  catalogCategory,
+  catalogPrice,
+  catalogVariant,
   event,
   announcement,
   faq

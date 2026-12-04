@@ -1,4 +1,5 @@
 import { defineField, defineType } from "sanity";
+import { merchandiseFields } from "./merchandiseFields";
 
 const displayCategories = [
   "Mushrooms",
@@ -17,8 +18,11 @@ export const menuProduct = defineType({
   name: "menuProduct",
   title: "Sacrament Menu Products",
   type: "document",
+  preview: { select: { title: "title", media: "gallery.0", legacyMedia: "image", availability: "availability" },
+    prepare: ({title, media, legacyMedia, availability}) => ({title, media: media ?? legacyMedia, subtitle: availability}) },
   fields: [
     defineField({ name: "title", title: "Product name", type: "string", validation: (Rule) => Rule.required() }),
+    ...merchandiseFields,
     defineField({ name: "slug", title: "URL", type: "slug", options: { source: "title" } }),
     defineField({
       name: "category",

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { MemberShell } from "@/components/member-shell";
-import { type CmsMenuProduct, getMemberMenuProducts } from "@/lib/cms";
+import type { CatalogProduct } from "@/lib/catalog/model";
+import { getMemberCatalog } from "@/lib/catalog/server";
 import { isMenuOpenForClientReview } from "@/lib/menu-gate";
 import { getCurrentProfile, isActiveMember } from "@/lib/supabase/server";
 
@@ -16,22 +17,22 @@ export const metadata: Metadata = {
 export default async function MenuPage() {
   const menuOpenForClientReview = isMenuOpenForClientReview();
   const profile = await getCurrentProfile();
-  const active = menuOpenForClientReview || isActiveMember(profile);
+  const active = isActiveMember(profile);
 
   if (!active) {
     return <MenuAccessPage signedIn={Boolean(profile)} />;
   }
 
-  const result = await getMemberMenuProducts();
-  const menuContent = result.ok && result.data.length > 0 ? (
-    <MenuProductSections groupedProducts={groupMenuProducts(result.data)} />
+  const result = await getMemberCatalog(profile);
+  const menuContent = result.status === "success" ? (
+    <MenuProductSections groupedProducts={groupMenuProducts(result.products)} />
   ) : (
     <section className="rounded-lg bg-paper p-6" aria-labelledby="menu-status">
       <h2 id="menu-status" className="font-serif text-2xl">
-        {result.ok ? "No items are listed right now" : "The menu is temporarily unavailable"}
+        {result.status === "empty" ? "No items are listed right now" : "The menu is temporarily unavailable"}
       </h2>
       <p className="mt-3 text-ink/75">
-        {result.ok
+        {result.status === "empty"
           ? "Please check back for updates."
           : "Please try again in a few minutes."}
       </p>
@@ -52,33 +53,33 @@ export default async function MenuPage() {
 function MenuProductSections({
   groupedProducts
 }: {
-  groupedProducts: [string, CmsMenuProduct[]][];
+  groupedProducts: MenuGroup[];
 }) {
   return (
     <div className="grid gap-12">
       <SacramentMenuNotice />
-      <CategoryNavigation categories={groupedProducts.map(([category]) => category)} />
-      {groupedProducts.map(([category, categoryProducts]) => (
+      <CategoryNavigation categories={groupedProducts} />
+      {groupedProducts.map(({ id, title, products }) => (
         <section
-          key={category}
-          id={categoryId(category)}
-          aria-labelledby={`${categoryId(category)}-heading`}
+          key={id}
+          id={id}
+          aria-labelledby={`${id}-heading`}
           className="scroll-mt-24"
         >
           <div className="rounded-lg bg-black px-6 py-10 text-center shadow-soft sm:py-12">
             <h2
-              id={`${categoryId(category)}-heading`}
+              id={`${id}-heading`}
               className="font-serif text-5xl font-semibold leading-none text-creme sm:text-6xl"
             >
-              {category}
+              {title}
             </h2>
           </div>
           <div className="mt-6 grid gap-5 md:grid-cols-2">
-            {categoryProducts.map((product) => (
+            {products.map((product) => (
               <MenuProductCard
-                key={productKey(product)}
+                key={product.id}
                 product={product}
-                displayCategory={category}
+                displayCategory={title}
               />
             ))}
           </div>
@@ -97,7 +98,7 @@ function MenuProductSections({
   );
 }
 
-function CategoryNavigation({ categories }: { categories: string[] }) {
+function CategoryNavigation({ categories }: { categories: Pick<MenuGroup, "id" | "title">[] }) {
   return (
     <nav
       id="menu-categories"
@@ -108,13 +109,13 @@ function CategoryNavigation({ categories }: { categories: string[] }) {
         Browse by category
       </p>
       <div className="mt-4 flex gap-3 overflow-x-auto pb-2 sm:flex-wrap sm:overflow-visible sm:pb-0">
-        {categories.map((category) => (
+        {categories.map(({ id, title }) => (
           <Link
-            key={category}
-            href={`#${categoryId(category)}`}
+            key={id}
+            href={`#${id}`}
             className="shrink-0 rounded-full border border-ink/15 bg-linen px-4 py-2 font-ui text-sm font-semibold text-ink transition hover:border-gold hover:text-gold"
           >
-            {category}
+            {title}
           </Link>
         ))}
       </div>
@@ -177,24 +178,24 @@ const categoryAliases: Record<string, string> = {
   Education: "Miscellaneous"
 };
 
-function groupMenuProducts(products: CmsMenuProduct[]) {
-  const groups = new Map<string, CmsMenuProduct[]>();
+type MenuGroup = { id: string; title: string; order: number; products: CatalogProduct[] };
 
+function groupMenuProducts(products: CatalogProduct[]): MenuGroup[] {
+  const groups = new Map<string, MenuGroup>();
   for (const product of products) {
-    for (const category of getProductCategories(product)) {
-      groups.set(category, [...(groups.get(category) || []), product]);
+    const categories = product.categories?.map(({id, title, order}) => ({id: "catalog-" + id, title, order})) ??
+      getProductCategories(product).map((title) => ({
+        id: categoryId(title), title,
+        order: categoryOrder.includes(title) ? categoryOrder.indexOf(title) : categoryOrder.length
+      }));
+    for (const category of new Map(categories.map((entry) => [entry.id, entry])).values()) {
+      const group = groups.get(category.id) ?? { ...category, products: [] };
+      group.products.push(product);
+      groups.set(category.id, group);
     }
   }
-
-  return Array.from(groups.entries()).sort(([a], [b]) => {
-    const aIndex = categoryOrder.indexOf(a);
-    const bIndex = categoryOrder.indexOf(b);
-
-    if (aIndex === -1 && bIndex === -1) return a.localeCompare(b);
-    if (aIndex === -1) return 1;
-    if (bIndex === -1) return -1;
-    return aIndex - bIndex;
-  });
+  return Array.from(groups.values()).sort((a, b) =>
+    a.order - b.order || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 }
 
 function categoryId(category: string) {
@@ -205,11 +206,7 @@ function categoryId(category: string) {
     .replace(/^-|-$/g, "")}`;
 }
 
-function productKey(product: CmsMenuProduct) {
-  return `${product.title}-${product.price || ""}-${product.servingDetails || ""}`;
-}
-
-function getProductCategories(product: CmsMenuProduct) {
+function getProductCategories(product: CatalogProduct) {
   const primaryCategory =
     product.displayCategory || product.category || "Miscellaneous";
   const categories = [
@@ -224,16 +221,17 @@ function MenuProductCard({
   product,
   displayCategory
 }: {
-  product: CmsMenuProduct;
+  product: CatalogProduct;
   displayCategory: string;
 }) {
+  const image = product.images[0];
   return (
     <article className="overflow-hidden rounded-lg border border-ink/10 bg-paper shadow-sm">
-      {product.imageUrl ? (
+      {image ? (
         <div className="relative aspect-square bg-linen">
           <Image
-            src={product.imageUrl}
-            alt={product.imageAlt || product.title}
+            src={image.url}
+            alt={image.alt}
             fill
             sizes="(min-width: 768px) 50vw, 100vw"
             className="object-cover"
@@ -256,6 +254,9 @@ function MenuProductCard({
             </p>
           ) : null}
         </div>
+        {product.availability === "unavailable" ? (
+          <p className="mt-3 font-ui text-sm font-semibold text-ink">Unavailable</p>
+        ) : null}
         {product.servingDetails ? (
           <p className="mt-4 font-ui text-sm font-semibold text-ink/65">
             {product.servingDetails}

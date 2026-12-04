@@ -20,20 +20,6 @@ export type CmsFaq = {
   category?: string;
 };
 
-export type CmsMenuProduct = {
-  title: string;
-  category?: string;
-  displayCategory?: string;
-  additionalDisplayCategories?: string[];
-  price?: string;
-  description?: string;
-  servingDetails?: string;
-  variants?: string[];
-  available?: boolean;
-  imageUrl?: string;
-  imageAlt?: string;
-};
-
 export type CmsBlogPost = {
   title: string;
   slug: string;
@@ -67,10 +53,11 @@ export async function getPublishedFaqs() {
 }
 
 export async function getMemberMenuProducts() {
-  return sanityFetch<CmsMenuProduct[]>({
+  return sanityFetch<unknown>({
     operation: "member_menu",
+    privateRead: true,
     query:
-      '*[_type == "menuProduct" && published == true && memberOnly == true] | order(sortOrder asc) {title, category, displayCategory, additionalDisplayCategories, price, description, servingDetails, variants, available, "imageUrl": image.asset->url, "imageAlt": image.alt}'
+      '*[_type == "menuProduct" && published == true && memberOnly == true] | order(sortOrder asc, _id asc) {"id": _id, title, published, memberOnly, catalogKind, catalogVisible, allowUnpriced, sortOrder, category, displayCategory, additionalDisplayCategories, price, description, servingDetails, variants, "imageUrl": image.asset->url, "imageAlt": image.alt, "primaryCategory": primaryCategory->{"id": _id, title, "order": sortOrder}, "merchandiseCategories": merchandiseCategories[]->{"id": _id, title, "order": sortOrder}, basePrice{amountMinor, currency}, availability, "gallery": gallery[]{"url": asset->url, alt}, "merchandiseVariants": merchandiseVariants[]{"id": _key, label, sku, price{amountMinor, currency}, availability}}'
   });
 }
 

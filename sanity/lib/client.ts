@@ -7,11 +7,13 @@ import { readSanityContent } from "./read-content";
 export async function sanityFetch<T>({
   operation,
   query,
-  params = {}
+  params = {},
+  privateRead = false
 }: {
   operation: string;
   query: string;
   params?: Record<string, string | number | boolean>;
+  privateRead?: boolean;
 }) {
   return readSanityContent(sanityConfiguration, process.env.SANITY_API_READ_TOKEN, (config) => {
     const client = createClient({
@@ -20,6 +22,6 @@ export async function sanityFetch<T>({
       useCdn: false,
       perspective: "published"
     });
-    return client.fetch<T>(query, params, { next: { revalidate: 60 } });
+    return client.fetch<T>(query, params, privateRead ? { cache: "no-store" } : { next: { revalidate: 60 } });
   }, (reason) => console.warn("[sanity] Content unavailable", { operation, reason }));
 }

@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium, devices } from "../tools/staging-audit/node_modules/playwright/index.mjs";
 
+const catalog = process.argv.includes("--catalog");
 const profiles = {
   pending: { role: "member_pending", approval: "pending", waiver: "not_started", label: "Pending member" },
   active: { role: "member_active", approval: "approved", waiver: "completed", label: "Active member" },
@@ -40,9 +41,14 @@ function session(name, expiresIn) {
 const rejected = [];
 const requests = [];
 let refreshCount = 0;
+let catalogReads = 0;
 const auth = createServer(async (request, response) => {
   const url = new URL(request.url, "http://127.0.0.1");
   requests.push(url.pathname);
+  if (catalog && url.pathname === "/catalog-fixture-counter") {
+    catalogReads++;
+    return json(response, 200, {});
+  }
   try {
     if (url.pathname === "/auth/v1/token" && request.method === "POST") {
       let text = "";
@@ -101,7 +107,14 @@ const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start"
     NEXT_TELEMETRY_DISABLED: "1",
     MENU_OPEN_FOR_CLIENT_REVIEW: "false",
     NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${auth.address().port}`,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-key"
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-key",
+    ...(catalog ? {
+      NEXT_PUBLIC_SANITY_PROJECT_ID: "rlq7se1n",
+      NEXT_PUBLIC_SANITY_DATASET: "staging",
+      SANITY_API_READ_TOKEN: "synthetic-viewer",
+      TLC_CATALOG_FIXTURE_COUNTER: `http://127.0.0.1:${auth.address().port}/catalog-fixture-counter`,
+      NODE_OPTIONS: "--import=" + new URL("./assignment10-sanity-stub.mjs", import.meta.url).href
+    } : {})
   },
   stdio: ["ignore", "pipe", "pipe"]
 });
@@ -147,13 +160,41 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await page.reload();
         assert.ok((await page.locator("body").innerText()).includes(email(name)));
-        await page.goto(origin + "/menu");
+        const readsBefore = catalogReads;
+        const menu = await page.goto(origin + "/menu");
         if (["pending", "suspended"].includes(name)) {
           assert.equal(await page.getByRole("link", { name: "View Account Status" }).getAttribute("href"), "/account");
           assert.equal(await page.getByRole("link", { name: "Member Login" }).count(), 0);
+        } else if (catalog) {
+          assert.equal(await page.getByRole("heading", { name: "Fixture Stationery Notebook" }).count(), 1);
+          assert.equal(await page.getByText("Unavailable", { exact: true }).count(), 1);
+          assert.equal(await page.getByText("$6.25", { exact: true }).count(), 1);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         } else {
           assert.equal(await page.getByRole("heading", { name: "The menu is temporarily unavailable" }).count(), 1);
           assert.equal(await page.locator("article").count(), 0);
+        }
+        if (catalog) {
+          const permitted = !["pending", "suspended"].includes(name);
+          const rsc = await context.request.get(origin + "/menu?_rsc=fixture", { headers: { RSC: "1" } });
+          assert.match(rsc.headers()["content-type"], /text\/x-component/);
+          for (const response of [menu, rsc]) {
+            assert.match(response.headers()["cache-control"], /\bprivate\b/);
+            assert.match(response.headers()["cache-control"], /\bno-store\b/);
+          }
+          for (const body of [await page.content(), await rsc.text()]) {
+            assert.equal(body.includes("Fixture Stationery Notebook"), permitted);
+            assert.doesNotMatch(body, /Fixture Hidden Bookmark|Fixture private staff field|DEMO-SKU-PRIVATE|synthetic-viewer/);
+          }
+          assert.equal(catalogReads - readsBefore, permitted ? 2 : 0);
+          const studio = await context.request.get(origin + "/studio", { maxRedirects: 0 });
+          if (name === "staff") {
+            assert.equal(studio.status(), 200);
+            assert.doesNotMatch(await studio.text(), /synthetic-viewer/);
+          } else {
+            assert.equal(studio.status(), 307);
+            assert.equal(new URL(studio.headers().location, origin).pathname, "/account");
+          }
         }
         await page.goto(origin + "/admin/members?q=" + encodeURIComponent(email("active")));
         if (name === "staff") {
@@ -163,6 +204,10 @@ try {
             await page.reload();
             assert.equal(new URL(page.url()).pathname, "/account");
             assert.equal(await page.getByRole("link", { name: "Member Search" }).count(), 0);
+            if (catalog) {
+              const studio = await context.request.get(origin + "/studio", { maxRedirects: 0 });
+              assert.equal(studio.status(), 307);
+            }
           } finally { profiles.staff.role = "staff"; }
         } else {
           assert.equal(new URL(page.url()).pathname, "/account");
@@ -177,9 +222,10 @@ try {
       }
     }
   }
+  if (catalog) console.log("PASS: catalog HTML/RSC projections and private caching, desktop and mobile merchandise, and approved-only Studio access.");
   assert.ok(refreshCount >= 10, "Short-lived fixture sessions should be refreshed");
   assert.deepEqual(rejected, []);
-  console.log("PASS: desktop and mobile synthetic sign-in, cookie refresh and scope, role labels, pending action, staff access and immediate revocation, unavailable menu, and logout.");
+  console.log("PASS: desktop and mobile synthetic sign-in, cookie refresh and scope, role labels, pending action, staff access and immediate revocation, menu authorization, and logout.");
 } finally {
   await browser?.close();
   next.kill();
