@@ -35,7 +35,7 @@ const expectedBlocked = (url, resourceType) =>
   url.origin === "https://use.typekit.net" && url.pathname === "/cdo5pyx.css" &&
   resourceType === "stylesheet";
 
-export async function browserAudit(check, password, loginMode, memberUsability = false) {
+export async function browserAudit(check, password, loginMode, memberUsability = false, catalogFixtures = false) {
   const attended = loginMode === "regular-chrome" ? await openAttendedChrome() : null;
   const browser = attended?.browser ?? await chromium.launch({ channel: "chrome", headless: false });
   let state;
@@ -172,6 +172,26 @@ export async function browserAudit(check, password, loginMode, memberUsability =
             } else {
               assert.ok(menuPath === "/login" || text.includes("Membership Required"));
             }
+            if (catalogFixtures && catalog) {
+              phase = "structured catalog rendering and private HTML cache";
+              const notebook = page.locator("article").filter({ hasText: "Grid Notebook" });
+              const tote = page.locator("article").filter({ hasText: "Canvas Tote" });
+              assert.equal(await notebook.getByText("$6.00", { exact: true }).count(), 1);
+              for (const label of ["$12.00", "Unavailable"]) {
+                assert.equal(await tote.getByText(label, { exact: true }).count(), 1);
+              }
+              for (const label of ["Natural", "Blue"]) {
+                assert.match(await tote.getByRole("list").innerText(), new RegExp(label));
+              }
+              assert.equal(await notebook.getByRole("img", { name: "Synthetic green notebook cover" }).count(), 1);
+              assert.equal(await tote.getByRole("img", { name: "Synthetic canvas tote illustration" }).count(), 1);
+              const html = await context.request.get(origin + "/menu", { maxRedirects: 0 });
+              assert.ok(html.ok());
+              for (const directive of ["private", "no-store"]) {
+                assert.ok(html.headers()["cache-control"]?.split(",").map((part) => part.trim()).includes(directive));
+              }
+              assertPayload(await html.text(), role, { catalog: true });
+            }
             if (memberUsability && role === "pending") {
               assert.equal(await page.getByRole("link", { name: "View Account Status", exact: true }).getAttribute("href"), "/account");
               assert.equal(await page.getByRole("link", { name: "Member Login", exact: true }).count(), 0);
@@ -197,6 +217,17 @@ export async function browserAudit(check, password, loginMode, memberUsability =
               assertPayload(await page.content(), role);
             }
 
+            if (catalogFixtures) {
+              phase = "staff-only Studio route";
+              const studio = await context.request.get(origin + "/studio", { maxRedirects: 0, timeout: 15_000 });
+              if (staffLookup) assert.ok(studio.ok());
+              else {
+                assert.ok([302, 303, 307, 308].includes(studio.status()));
+                assert.equal(new URL(studio.headers().location, origin).pathname, "/account");
+              }
+              assertPayload(await studio.text(), role);
+            }
+
             for (const path of protectedPaths) {
               phase = `standalone RSC ${path}`;
               const raw = await context.request.get(origin + path, {
@@ -207,7 +238,12 @@ export async function browserAudit(check, password, loginMode, memberUsability =
               assert.ok(raw.status() < 400);
               const flight = /text\/x-component/.test(raw.headers()["content-type"] || "");
               if (expected) assert.ok(raw.ok() && flight, "no standalone RSC payload");
-              if (path === "/menu" && catalog) for (const name of products) assert.ok(body.includes(name));
+              if (path === "/menu" && catalog) {
+                for (const name of products) assert.ok(body.includes(name));
+                if (catalogFixtures) for (const directive of ["private", "no-store"]) {
+                  assert.ok(raw.headers()["cache-control"]?.split(",").map((part) => part.trim()).includes(directive));
+                }
+              }
               assertPayload(body, role, { catalog: path === "/menu" && catalog, staffLookup: path === "/admin/members" && staffLookup });
             }
 
@@ -217,7 +253,9 @@ export async function browserAudit(check, password, loginMode, memberUsability =
               assert.ok([302, 303, 307, 308].includes(logout.status()), "logout did not redirect");
               assert.equal(await go("/account"), "/login");
             }
-            return "HTML, inline and standalone RSC, role boundaries, navigation and session checks";
+            return catalogFixtures ?
+              "HTML, RSC, Studio gate, catalog projection and cache, navigation and session checks" :
+              "HTML, inline and standalone RSC, role boundaries, navigation and session checks";
           } catch (error) {
             const reason = error instanceof BrowserFinding ? error.auditDetail :
               error?.name === "TimeoutError" ? "timed out" :

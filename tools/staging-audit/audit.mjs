@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fixtures, sanityProbe } from "./sanity-privacy.mjs";
+import { readCatalog } from "../../lib/catalog/read.ts";
+import { fixtures, sanityProbe, hasPrivateAnonymousEvidence, isVerifiedPrivateAcl } from "./sanity-privacy.mjs";
 import { origin, baseline, production, stagingHosts, validGenerated, findings, protectedPaths } from "./core.mjs";
 
 const { values: opts } = parseArgs({ options: {
@@ -16,7 +17,8 @@ const { values: opts } = parseArgs({ options: {
   "member-usability": { type: "boolean" },
   "login-mode": { type: "string", default: "vercel-email" },
   "service-reads": { type: "boolean" },
-  "sanity-private": { type: "boolean" }
+  "sanity-private": { type: "boolean" },
+  "catalog-fixtures": { type: "boolean" }
 } });
 assert.match(opts.assignment, /^[0-9]{1,4}$/);
 assert.match(opts.sha, /^[a-f0-9]{40}$/);
@@ -189,47 +191,87 @@ for (const host of checkedHosts) {
   allGated &&= gated;
 }
 
-for (const kind of ["query", "doc"]) {
-  await check(`Anonymous Sanity ${kind} privacy`, async () => {
-    const result = await sanityProbe(request, kind);
-    if (opts["sanity-private"]) {
-      assert.ok(result.outcome === "authorization_denied",
-        `Expected authorization denial, received ${result.outcome}`);
-      return "Sanity explicitly denied anonymous authorization";
-    }
-    assert.ok(result.outcome === "success", `Expected a public empty response, received ${result.outcome}`);
-    assert.ok(result.ids.length === 0, "Anonymous response included documents");
-    return "Public dataset returned zero restricted fixture documents";
+const sanityWorkspace = join(homedir(), "tlc-sanity-staging");
+const sanityConfig = join(sanityWorkspace, "sanity.cli.js");
+const sanityCli = fileURLToPath(new URL("../../node_modules/sanity/bin/sanity", import.meta.url));
+const sanityCliRead = (args) => JSON.parse(execFileSync(process.execPath, [sanityCli, ...args], {
+  cwd: sanityWorkspace, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 20_000,
+  env: { ...process.env, TLC_AUDIT_SANITY_VIEWER_TOKEN: "", SANITY_TELEMETRY_DISABLED: "1" }
+}));
+let acl;
+let privacyVerified = true;
+if (opts["sanity-private"]) {
+  const metadata = await check("Authenticated Sanity staging ACL", () => {
+    acl = sanityCliRead(["exec", fileURLToPath(new URL("./sanity-acl.mjs", import.meta.url)), "--with-user-token"]);
+    assert.ok(isVerifiedPrivateAcl(acl), "Expected verified private staging dataset bindings");
+    return "Authenticated metadata confirms rlq7se1n/staging is private";
   });
-}
-const viewer = process.env.TLC_AUDIT_SANITY_VIEWER_TOKEN;
-if (opts["sanity-private"] || viewer !== undefined) {
-  if (viewer === undefined) note("Sanity Viewer fixture access", "blocked", "Existing staging Viewer token was not supplied");
-  else for (const kind of ["query", "doc"]) {
-    await check(`Sanity Viewer ${kind} fixture access`, async () => {
-      const result = await sanityProbe(request, kind, viewer);
-      assert.ok(result.outcome === "success", `Expected Viewer access, received ${result.outcome}`);
-      assert.deepEqual(result.ids, [...fixtures].sort());
-      return "Viewer read all three approved synthetic identities";
+  const anonymous = await check("Anonymous Sanity private dataset comparison", async () => {
+    const [query, count, doc] = await Promise.all(["query", "count", "doc"].map((kind) => sanityProbe(request, kind)));
+    for (const result of [query, count, doc]) {
+      assert.ok(result.outcome === "success", `Anonymous Sanity returned ${result.outcome}`);
+    }
+    assert.ok(hasPrivateAnonymousEvidence(acl, query, count, doc),
+      "Expected empty anonymous query, zero count and permission omissions for all fixture IDs");
+    return "Query returned zero fixtures and zero total documents; Doc omitted every fixture for permission";
+  });
+  privacyVerified = metadata && anonymous;
+} else {
+  for (const kind of ["query", "doc"]) {
+    await check(`Anonymous Sanity ${kind} privacy`, async () => {
+      const result = await sanityProbe(request, kind);
+      assert.ok(result.outcome === "success", `Expected a public empty response, received ${result.outcome}`);
+      assert.ok(result.ids.length === 0, "Anonymous response included documents");
+      return "Public dataset returned zero restricted fixture documents";
     });
   }
 }
-const sanityWorkspace = join(homedir(), "tlc-sanity-staging");
-const sanityConfig = join(sanityWorkspace, "sanity.cli.js");
+const viewer = process.env.TLC_AUDIT_SANITY_VIEWER_TOKEN;
+if (opts["sanity-private"] || viewer !== undefined) {
+  if (viewer === undefined) {
+    note("Sanity Viewer fixture access", "blocked", "Existing staging Viewer token was not supplied");
+    privacyVerified = false;
+  }
+  else for (const kind of ["query", "doc"]) {
+    const passed = await check(`Sanity Viewer ${kind} fixture access`, async () => {
+      const result = await sanityProbe(request, kind, viewer);
+      assert.ok(result.outcome === "success", `Expected Viewer access, received ${result.outcome}`);
+      assert.deepEqual(result.ids, [...fixtures].sort());
+      if (kind === "doc") assert.equal(result.omissionCount, 0);
+      return "Viewer read all three approved synthetic identities";
+    });
+    privacyVerified &&= passed;
+  }
+}
 if (existsSync(sanityConfig)) {
-  await check("Authenticated Sanity staging fixture selection", () => {
+  const selected = await check("Authenticated Sanity staging fixture selection", async () => {
     const config = readFileSync(sanityConfig, "utf8");
     assert.match(config, /^\s*module\.exports\s*=\s*\{\s*api:\s*\{\s*projectId:\s*"rlq7se1n"\s*,\s*dataset:\s*"staging"\s*\}\s*\}\s*;?\s*$/);
-    const cli = fileURLToPath(new URL("../../node_modules/sanity/bin/sanity", import.meta.url));
-    const query = '*[_type == "menuProduct" && published == true && memberOnly == true] | order(sortOrder asc) {_id}';
-    const response = JSON.parse(execFileSync(process.execPath, [cli, "documents", "query", query,
-      "--api-version", "2026-06-15"], { cwd: sanityWorkspace, encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"], timeout: 20_000,
-      env: { ...process.env, SANITY_TELEMETRY_DISABLED: "1" } }));
-    assert.deepEqual(response.map((r) => r._id).sort(), ["tlcStagingFixture.notebook", "tlcStagingFixture.tote"]);
-    return "Saved Sanity CLI session returned exactly the notebook and tote using the application visibility filters";
+    const source = readFileSync(new URL("../../lib/cms.ts", import.meta.url), "utf8");
+    const query = source.split("export async function getMemberMenuProducts()")[1]?.match(/query:\s*'([^'\n]+)'/)?.[1];
+    assert.ok(query, "Expected the application catalog query");
+    const rows = sanityCliRead(["documents", "query", query, "--api-version", "2026-06-15"]);
+    const result = await readCatalog(true, async () => ({ ok: true, data: rows }), () => {
+      assert.fail("Application catalog rejected a fixture");
+    });
+    assert.equal(result.status, "success");
+    assert.deepEqual(result.products.map(({ id }) => id).sort(),
+      ["tlcStagingFixture.notebook", "tlcStagingFixture.tote"]);
+    if (opts["catalog-fixtures"]) {
+      const [notebook, tote] = result.products;
+      assert.equal(notebook.images.length, 2);
+      assert.equal(notebook.price, "$6.00");
+      assert.equal(notebook.availability, "available");
+      assert.equal(tote.images.length, 1);
+      assert.equal(tote.price, "$12.00");
+      assert.equal(tote.availability, "unavailable");
+      assert.deepEqual(tote.variants, ["Natural", "Blue"]);
+    }
+    return "Application query and catalog projection returned exactly the notebook and tote";
   });
+  privacyVerified &&= selected;
 } else {
+  if (opts["sanity-private"]) privacyVerified = false;
   note("Authenticated Sanity staging fixture selection", "blocked", "Verified staging-only Sanity CLI workspace unavailable");
 }
 
@@ -252,7 +294,7 @@ if (supabaseKey) {
   note("Supabase staging runtime log aggregate", "blocked", "No authorized Supabase service-read credential was supplied");
 }
 
-if (opts.browser && verifiedRevision && verifiedDeployment && protectionVerified && allGated) {
+if (opts.browser && verifiedRevision && verifiedDeployment && protectionVerified && allGated && privacyVerified) {
   let password = "";
   for await (const buffer of process.stdin) password += buffer;
   password = password.replace(/\r?\n$/, "");
@@ -260,7 +302,7 @@ if (opts.browser && verifiedRevision && verifiedDeployment && protectionVerified
   else {
     try {
       const { browserAudit } = await import("./browser.mjs");
-      await browserAudit(check, password, opts["login-mode"], opts["member-usability"]);
+      await browserAudit(check, password, opts["login-mode"], opts["member-usability"], opts["catalog-fixtures"]);
     } catch {
       note("Authenticated browser suite", "blocked", "Chrome launch or normal Vercel sign-in did not complete");
     }

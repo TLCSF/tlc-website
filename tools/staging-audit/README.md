@@ -50,9 +50,14 @@ The command emits one JSON report to stdout. Stderr is reserved for the attended
 - Update Browserslist data in a small dependency-maintenance change with lockfile review and responsive regression checks.
 - Review member account recovery guidance and staff navigation separately. Add clear links and access-denied feedback where appropriate, while retaining server-side role checks. Test keyboard navigation and mobile layouts with synthetic identities.
 
-For a private Sanity staging dataset, add `--sanity-private`. The audit requires a
-structured authorization denial from both anonymous Query and Doc APIs. Network
-errors, rate limits, and provider failures fail this check. Supply the existing
+For a private Sanity staging dataset, add `--sanity-private`. The audit requires authenticated
+private ACL metadata, a successful empty anonymous Query, a zero dataset-wide
+count, and a successful empty Doc response with a permission omission for every
+fixture. Network errors, rate limits, and provider failures fail this check. Supply the existing
 staging Viewer token privately via `TLC_AUDIT_SANITY_VIEWER_TOKEN` for read-only
 fixture verification. The audit does not persist it or print credential material.
 The Sanity CLI session check runs independently and does not establish Viewer access.
+
+For the structured Assignment 10 fixtures, add `--catalog-fixtures` to the
+attended audit. This checks the projected prices, images and variants, the
+Unavailable label, staff-only Studio access, and private HTML/RSC cache headers.
