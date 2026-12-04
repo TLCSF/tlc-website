@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { MemberShell } from "@/components/member-shell";
+import { membershipRoleLabel, waiverStatusLabel } from "@/lib/membership-labels";
 import { getStaffLookupClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -58,9 +59,9 @@ export default async function MemberAdminPage({
               <tr key={member.email || ""} className="border-t border-ink/10">
                 <td className="px-4 py-3">{member.first_name} {member.last_name}</td>
                 <td className="px-4 py-3">{member.email}</td>
-                <td className="px-4 py-3">{member.role}</td>
+                <td className="px-4 py-3">{membershipRoleLabel(member.role)}</td>
                 <td className="px-4 py-3">{member.approval}</td>
-                <td className="px-4 py-3">{member.waiver}</td>
+                <td className="px-4 py-3">{waiverStatusLabel(member.waiver)}</td>
               </tr>
             ))}
           </tbody>

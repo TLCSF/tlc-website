@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { MemberShell } from "@/components/member-shell";
+import { membershipRoleLabel, waiverStatusLabel } from "@/lib/membership-labels";
 import { getCurrentProfile, isActiveMember } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -16,15 +17,8 @@ export default async function AccountPage() {
   return (
     <MemberShell title="Account Status" allowPending>
       <section className="grid gap-4 rounded-lg bg-paper p-6 shadow-sm md:grid-cols-2">
-        <Status label="Membership role" value={profile?.role || "Not connected"} />
-        <Status
-          label="Waiver"
-          value={
-            profile?.waiver === "legacy_verified"
-              ? "Existing waiver recognized"
-              : profile?.waiver || "Not started"
-          }
-        />
+        <Status label="Membership role" value={membershipRoleLabel(profile?.role)} />
+        <Status label="Waiver" value={waiverStatusLabel(profile?.waiver)} />
       </section>
       {profile ? (
         <section className="mt-4 rounded-lg bg-paper p-5 text-sm text-ink/70">

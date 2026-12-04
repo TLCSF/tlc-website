@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { siteConfig } from "@/lib/site";
-import { getCurrentProfile, isActiveMember } from "@/lib/supabase/server";
+import { getCurrentProfile, getStaffLookupClient, isActiveMember } from "@/lib/supabase/server";
 
 export async function MemberShell({
   title,
@@ -25,6 +25,10 @@ export async function MemberShell({
     redirect(inactiveRedirect);
   }
 
+  const showStaffLink = profile?.approval === "approved" &&
+    (profile.role === "staff" || profile.role === "admin") &&
+    Boolean(await getStaffLookupClient());
+
   return (
     <main className="bg-linen py-10 sm:py-14">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -47,6 +51,15 @@ export async function MemberShell({
                 {item.label}
               </Link>
             ))}
+            {showStaffLink && (
+              <Link
+                href="/admin/members"
+                prefetch={false}
+                className="rounded-md border border-ink/15 bg-paper px-3 py-2 text-sm font-medium hover:bg-linen"
+              >
+                Member Search
+              </Link>
+            )}
           </nav>
         </div>
         {children}

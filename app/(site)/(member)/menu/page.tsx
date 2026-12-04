@@ -3,7 +3,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { MemberShell } from "@/components/member-shell";
 import { type CmsMenuProduct, getMemberMenuProducts } from "@/lib/cms";
-import { sampleProducts } from "@/lib/content";
 import { isMenuOpenForClientReview } from "@/lib/menu-gate";
 import { getCurrentProfile, isActiveMember } from "@/lib/supabase/server";
 
@@ -20,16 +19,24 @@ export default async function MenuPage() {
   const active = menuOpenForClientReview || isActiveMember(profile);
 
   if (!active) {
-    return <MenuAccessPage />;
+    return <MenuAccessPage signedIn={Boolean(profile)} />;
   }
 
-  const cmsProducts = await getMemberMenuProducts();
-  const products: CmsMenuProduct[] = cmsProducts?.length
-    ? cmsProducts
-    : sampleProducts;
-  const groupedProducts = groupMenuProducts(products);
-
-  const menuContent = <MenuProductSections groupedProducts={groupedProducts} />;
+  const result = await getMemberMenuProducts();
+  const menuContent = result.ok && result.data.length > 0 ? (
+    <MenuProductSections groupedProducts={groupMenuProducts(result.data)} />
+  ) : (
+    <section className="rounded-lg bg-paper p-6" aria-labelledby="menu-status">
+      <h2 id="menu-status" className="font-serif text-2xl">
+        {result.ok ? "No items are listed right now" : "The menu is temporarily unavailable"}
+      </h2>
+      <p className="mt-3 text-ink/75">
+        {result.ok
+          ? "Please check back for updates."
+          : "Please try again in a few minutes."}
+      </p>
+    </section>
+  );
 
   if (menuOpenForClientReview) {
     return <PublicMenuPreviewShell>{menuContent}</PublicMenuPreviewShell>;
@@ -271,7 +278,7 @@ function MenuProductCard({
   );
 }
 
-function MenuAccessPage() {
+function MenuAccessPage({ signedIn }: { signedIn: boolean }) {
   const steps = [
     "Create your free membership",
     "Sign the digital waiver",
@@ -290,24 +297,26 @@ function MenuAccessPage() {
             Membership Required
           </h1>
           <p className="mt-6 max-w-2xl text-lg leading-8 text-ink/75">
-            The sacrament menu is available to active members of The Living
-            Church. Membership is free and begins with a simple registration
-            and waiver process. If you&apos;re already a member, log in to
-            continue.
+            The sacrament menu is available to active members of The Living Church.{" "}
+            {signedIn
+              ? "Check your account for your membership status and next steps."
+              : "Membership is free. Sign in or learn how to join."}
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link
-              href="/login"
+              href={signedIn ? "/account" : "/login"}
               className="inline-flex min-h-12 items-center justify-center rounded-md bg-gold px-6 py-3 font-ui text-sm font-semibold text-black transition hover:bg-gold/85"
             >
-              Member Login
+              {signedIn ? "View Account Status" : "Member Login"}
             </Link>
-            <Link
-              href="/membership"
-              className="inline-flex min-h-12 items-center justify-center rounded-md border border-gold px-6 py-3 font-ui text-sm font-semibold text-gold transition hover:bg-gold hover:text-black"
-            >
-              Become a Member
-            </Link>
+            {!signedIn && (
+              <Link
+                href="/membership"
+                className="inline-flex min-h-12 items-center justify-center rounded-md border border-gold px-6 py-3 font-ui text-sm font-semibold text-gold transition hover:bg-gold hover:text-black"
+              >
+                Become a Member
+              </Link>
+            )}
           </div>
         </div>
         <div className="rounded-lg border border-ink/10 bg-paper p-6 shadow-soft sm:p-8">

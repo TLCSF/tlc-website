@@ -1,34 +1,25 @@
 import "server-only";
 
 import { createClient } from "next-sanity";
-import { apiVersion, dataset, projectId } from "@/sanity/env";
-
-export const sanityClient = createClient({
-  projectId: projectId || "tlcplaceholder",
-  dataset,
-  apiVersion,
-  token: process.env.SANITY_API_READ_TOKEN,
-  useCdn: false,
-  perspective: "published"
-});
+import { apiVersion, sanityConfiguration } from "@/sanity/env";
+import { readSanityContent } from "./read-content";
 
 export async function sanityFetch<T>({
+  operation,
   query,
   params = {}
 }: {
+  operation: string;
   query: string;
   params?: Record<string, string | number | boolean>;
-}): Promise<T | null> {
-  if (!projectId) return null;
-  try {
-    return await sanityClient.fetch<T>(query, params, {
-      next: { revalidate: 60 }
+}) {
+  return readSanityContent(sanityConfiguration, process.env.SANITY_API_READ_TOKEN, (config) => {
+    const client = createClient({
+      ...config,
+      apiVersion,
+      useCdn: false,
+      perspective: "published"
     });
-  } catch (error) {
-    console.warn(
-      "Sanity fetch failed; rendering fallback content.",
-      error instanceof Error ? error.message : error
-    );
-    return null;
-  }
+    return client.fetch<T>(query, params, { next: { revalidate: 60 } });
+  }, (reason) => console.warn("[sanity] Content unavailable", { operation, reason }));
 }

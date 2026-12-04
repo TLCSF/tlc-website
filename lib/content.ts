@@ -508,20 +508,3 @@ export const sampleEvents = [
       "A community conversation focused on reflection, integration, and learning from experience in a supportive environment."
   }
 ];
-
-export const sampleProducts = [
-  {
-    title: "Member Sacrament Resource",
-    category: "Sacrament",
-    available: true,
-    description:
-      "Member-only sacrament information is shown after membership registration and waiver completion are connected."
-  },
-  {
-    title: "Community Support Materials",
-    category: "Education",
-    available: true,
-    description:
-      "Preparation and integration resources for active members."
-  }
-];

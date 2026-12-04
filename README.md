@@ -43,7 +43,14 @@ npm run dev
 ## Sanity Setup
 
 1. Create a Sanity project and production dataset.
-2. Add `NEXT_PUBLIC_SANITY_PROJECT_ID` and `NEXT_PUBLIC_SANITY_DATASET`.
+2. Set `NEXT_PUBLIC_SANITY_PROJECT_ID` and `NEXT_PUBLIC_SANITY_DATASET` explicitly.
+   Local and staging builds use the isolated staging project and dataset. The live
+   catalog is allowed only on the live Vercel Production deployment. Keep Vercel
+   system environment variables exposed to the build and confirm `VERCEL_ENV`,
+   `VERCEL_URL`, and, if present, `VERCEL_PROJECT_PRODUCTION_URL` identify the
+   intended live deployment before a production rollout. Provide a server-only
+   `SANITY_API_READ_TOKEN` with Viewer access for the website. The menu shows a
+   temporary unavailable state for invalid configuration or failed requests.
 3. Visit `/studio`.
 4. Staff can manage:
    - Website pages

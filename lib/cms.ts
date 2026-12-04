@@ -49,37 +49,46 @@ export type CmsBlogPost = {
 };
 
 export async function getPublishedEvents() {
-  return sanityFetch<CmsEvent[]>({
+  const result = await sanityFetch<CmsEvent[]>({
+    operation: "events",
     query:
       '*[_type == "event" && published == true] | order(date asc) {title, date, startTime, endTime, location, "imageUrl": image.asset->url, "imageAlt": image.alt, description, registrationLink, membersOnly}'
   });
+  return result.ok ? result.data : null;
 }
 
 export async function getPublishedFaqs() {
-  return sanityFetch<CmsFaq[]>({
+  const result = await sanityFetch<CmsFaq[]>({
+    operation: "faqs",
     query:
       '*[_type == "faq" && published == true] | order(sortOrder asc) {question, answer, category}'
   });
+  return result.ok ? result.data : null;
 }
 
 export async function getMemberMenuProducts() {
   return sanityFetch<CmsMenuProduct[]>({
+    operation: "member_menu",
     query:
       '*[_type == "menuProduct" && published == true && memberOnly == true] | order(sortOrder asc) {title, category, displayCategory, additionalDisplayCategories, price, description, servingDetails, variants, available, "imageUrl": image.asset->url, "imageAlt": image.alt}'
   });
 }
 
 export async function getPublishedBlogPosts() {
-  return sanityFetch<CmsBlogPost[]>({
+  const result = await sanityFetch<CmsBlogPost[]>({
+    operation: "blog_posts",
     query:
       '*[_type == "blogPost" && published == true] | order(publishedAt desc) {title, "slug": slug.current, category, publishedAt, excerpt, featured, "imageUrl": featuredImage.asset->url, "imageAlt": featuredImage.alt, seoTitle, seoDescription}'
   });
+  return result.ok ? result.data : null;
 }
 
 export async function getPublishedBlogPost(slug: string) {
-  return sanityFetch<CmsBlogPost | null>({
+  const result = await sanityFetch<CmsBlogPost | null>({
+    operation: "blog_post",
     query:
       '*[_type == "blogPost" && published == true && slug.current == $slug][0] {title, "slug": slug.current, category, publishedAt, excerpt, featured, "imageUrl": featuredImage.asset->url, "imageAlt": featuredImage.alt, body, seoTitle, seoDescription}',
     params: { slug }
   });
+  return result.ok ? result.data : null;
 }
