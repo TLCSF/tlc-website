@@ -49,3 +49,10 @@ The command emits one JSON report to stdout. Stderr is reserved for the attended
 - The single `UND_ERR_SOCKET` came from the Node.js homepage function and returned HTTP 200. Correlate future repeats with deployment, request ID, upstream hostname and provider logs. Consider short timeouts or a bounded retry only for idempotent reads after the failing upstream is established.
 - Update Browserslist data in a small dependency-maintenance change with lockfile review and responsive regression checks.
 - Review member account recovery guidance and staff navigation separately. Add clear links and access-denied feedback where appropriate, while retaining server-side role checks. Test keyboard navigation and mobile layouts with synthetic identities.
+
+For a private Sanity staging dataset, add `--sanity-private`. The audit requires a
+structured authorization denial from both anonymous Query and Doc APIs. Network
+errors, rate limits, and provider failures fail this check. Supply the existing
+staging Viewer token privately via `TLC_AUDIT_SANITY_VIEWER_TOKEN` for read-only
+fixture verification. The audit does not persist it or print credential material.
+The Sanity CLI session check runs independently and does not establish Viewer access.

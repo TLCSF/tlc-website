@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fixtures, sanityProbe } from "./sanity-privacy.mjs";
 import { origin, baseline, production, stagingHosts, validGenerated, findings, protectedPaths } from "./core.mjs";
 
 const { values: opts } = parseArgs({ options: {
@@ -14,7 +15,8 @@ const { values: opts } = parseArgs({ options: {
   browser: { type: "boolean" },
   "member-usability": { type: "boolean" },
   "login-mode": { type: "string", default: "vercel-email" },
-  "service-reads": { type: "boolean" }
+  "service-reads": { type: "boolean" },
+  "sanity-private": { type: "boolean" }
 } });
 assert.match(opts.assignment, /^[0-9]{1,4}$/);
 assert.match(opts.sha, /^[a-f0-9]{40}$/);
@@ -187,14 +189,31 @@ for (const host of checkedHosts) {
   allGated &&= gated;
 }
 
-await check("Anonymous Sanity fixture isolation", async () => {
-  const url = new URL("https://rlq7se1n.api.sanity.io/v2026-06-15/data/query/staging");
-  url.searchParams.set("query", 'count(*[_id in ["tlcStagingFixture.notebook","tlcStagingFixture.tote","tlcStagingFixture.hidden"]])');
-  const response = await request(url);
-  assert.ok(response.ok);
-  assert.equal((await response.json()).result, 0);
-  return "Zero readable dotted staging fixture documents";
-});
+for (const kind of ["query", "doc"]) {
+  await check(`Anonymous Sanity ${kind} privacy`, async () => {
+    const result = await sanityProbe(request, kind);
+    if (opts["sanity-private"]) {
+      assert.ok(result.outcome === "authorization_denied",
+        `Expected authorization denial, received ${result.outcome}`);
+      return "Sanity explicitly denied anonymous authorization";
+    }
+    assert.ok(result.outcome === "success", `Expected a public empty response, received ${result.outcome}`);
+    assert.ok(result.ids.length === 0, "Anonymous response included documents");
+    return "Public dataset returned zero restricted fixture documents";
+  });
+}
+const viewer = process.env.TLC_AUDIT_SANITY_VIEWER_TOKEN;
+if (opts["sanity-private"] || viewer !== undefined) {
+  if (viewer === undefined) note("Sanity Viewer fixture access", "blocked", "Existing staging Viewer token was not supplied");
+  else for (const kind of ["query", "doc"]) {
+    await check(`Sanity Viewer ${kind} fixture access`, async () => {
+      const result = await sanityProbe(request, kind, viewer);
+      assert.ok(result.outcome === "success", `Expected Viewer access, received ${result.outcome}`);
+      assert.deepEqual(result.ids, [...fixtures].sort());
+      return "Viewer read all three approved synthetic identities";
+    });
+  }
+}
 const sanityWorkspace = join(homedir(), "tlc-sanity-staging");
 const sanityConfig = join(sanityWorkspace, "sanity.cli.js");
 if (existsSync(sanityConfig)) {
