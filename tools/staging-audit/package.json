@@ -1,0 +1,14 @@
+{
+  "name": "tlc-staging-audit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "audit": "node audit.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2",
+    "supabase": "3.5.0",
+    "vercel": "68.6.0"
+  }
+}
