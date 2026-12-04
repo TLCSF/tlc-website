@@ -8,6 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCatalog } from "../../lib/catalog/read.ts";
 import { fixtures, sanityProbe, hasPrivateAnonymousEvidence, isVerifiedPrivateAcl } from "./sanity-privacy.mjs";
+import { disabledPaths, assertPrototypeSource, assertStudioSource } from "./prototype-disabled.mjs";
 import { origin, baseline, production, stagingHosts, validGenerated, findings, protectedPaths } from "./core.mjs";
 
 const { values: opts } = parseArgs({ options: {
@@ -18,7 +19,8 @@ const { values: opts } = parseArgs({ options: {
   "login-mode": { type: "string", default: "vercel-email" },
   "service-reads": { type: "boolean" },
   "sanity-private": { type: "boolean" },
-  "catalog-fixtures": { type: "boolean" }
+  "catalog-fixtures": { type: "boolean" },
+  "prototype-disabled": { type: "boolean" }
 } });
 assert.match(opts.assignment, /^[0-9]{1,4}$/);
 assert.match(opts.sha, /^[a-f0-9]{40}$/);
@@ -173,10 +175,31 @@ if (vercelKey && deploymentId) {
   note("Vercel full alias/settings and runtime logs", "blocked", "No authorized Vercel service-read credential was supplied");
 }
 
+let prototypeSourceVerified = true;
+if (opts["prototype-disabled"]) {
+  const git = (args) => execFileSync("git", args, {
+    cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"], timeout: 10000
+  });
+  let files;
+  const readFile = (path) => files.has(path) ? git(["show", `${opts.sha}:${path}`]) : undefined;
+  prototypeSourceVerified = await check("Read-only hosted submission guard", () => {
+    assert.ok(verifiedRevision && verifiedDeployment, "Expected verified hosted source revision");
+    files = new Set(git(["ls-tree", "-r", "--name-only", opts.sha]).trim().split("\n"));
+    return assertPrototypeSource(readFile);
+  });
+  const studioVerified = await check("Hosted Studio creation and publishing source", () => {
+    assert.ok(files, "Expected verified hosted source revision");
+    assertStudioSource(readFile);
+    return "Catalog creation and publication gates remain present at the deployed revision";
+  });
+  prototypeSourceVerified &&= studioVerified;
+}
+const signedOutPaths = ["/", ...protectedPaths, ...(opts["prototype-disabled"] ? disabledPaths : [])];
 let allGated = true;
 for (const host of checkedHosts) {
   const gated = await check(`Vercel signed-out protection: ${host}`, async () => {
-    for (const path of ["/", ...protectedPaths]) {
+    for (const path of signedOutPaths) {
       for (const headers of [{}, { RSC: "1" }]) {
         const response = await request(`https://${host}${path}`, { headers });
         const destination = new URL(response.headers.get("location") ?? "", `https://${host}`);
@@ -186,7 +209,7 @@ for (const host of checkedHosts) {
         assert.deepEqual(findings(await response.text(), null), []);
       }
     }
-    return "8 HTML/RSC requests redirected to Vercel Authentication without protected markers";
+    return `${signedOutPaths.length * 2} HTML/RSC requests redirected to Vercel Authentication without protected markers`;
   });
   allGated &&= gated;
 }
@@ -294,7 +317,7 @@ if (supabaseKey) {
   note("Supabase staging runtime log aggregate", "blocked", "No authorized Supabase service-read credential was supplied");
 }
 
-if (opts.browser && verifiedRevision && verifiedDeployment && protectionVerified && allGated && privacyVerified) {
+if (opts.browser && verifiedRevision && verifiedDeployment && protectionVerified && allGated && privacyVerified && prototypeSourceVerified) {
   let password = "";
   for await (const buffer of process.stdin) password += buffer;
   password = password.replace(/\r?\n$/, "");
@@ -302,7 +325,7 @@ if (opts.browser && verifiedRevision && verifiedDeployment && protectionVerified
   else {
     try {
       const { browserAudit } = await import("./browser.mjs");
-      await browserAudit(check, password, opts["login-mode"], opts["member-usability"], opts["catalog-fixtures"]);
+      await browserAudit(check, password, opts["login-mode"], opts["member-usability"], opts["catalog-fixtures"], opts["prototype-disabled"]);
     } catch {
       note("Authenticated browser suite", "blocked", "Chrome launch or normal Vercel sign-in did not complete");
     }

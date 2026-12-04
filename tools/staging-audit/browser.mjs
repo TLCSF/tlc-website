@@ -1,6 +1,7 @@
 import { chromium, devices } from "playwright";
 import { origin, roles, email, products, protectedPaths, isStagingDestination, findings, secretPattern } from "./core.mjs";
 import assert from "node:assert/strict";
+import { assertDisabledResponse, disabledPaths } from "./prototype-disabled.mjs";
 import { openAttendedChrome } from "./attended-chrome.mjs";
 
 const permitMenu = new Set(["active", "legacy", "other", "staff"]);
@@ -35,7 +36,7 @@ const expectedBlocked = (url, resourceType) =>
   url.origin === "https://use.typekit.net" && url.pathname === "/cdo5pyx.css" &&
   resourceType === "stylesheet";
 
-export async function browserAudit(check, password, loginMode, memberUsability = false, catalogFixtures = false) {
+export async function browserAudit(check, password, loginMode, memberUsability = false, catalogFixtures = false, prototypeDisabled = false) {
   const attended = loginMode === "regular-chrome" ? await openAttendedChrome() : null;
   const browser = attended?.browser ?? await chromium.launch({ channel: "chrome", headless: false });
   let state;
@@ -247,12 +248,25 @@ export async function browserAudit(check, password, loginMode, memberUsability =
               assertPayload(body, role, { catalog: path === "/menu" && catalog, staffLookup: path === "/admin/members" && staffLookup });
             }
 
+            if (prototypeDisabled) {
+              phase = "hosted prototype routes remain read-only and disabled";
+              for (const path of disabledPaths) {
+                for (const headers of [{}, { RSC: "1" }]) {
+                  const response = await context.request.get(origin + path, { headers, maxRedirects: 0, timeout: 15000 });
+                  assertDisabledResponse({
+                    path, role, status: response.status(), location: response.headers().location, body: await response.text()
+                  });
+                }
+              }
+            }
+
             if (role) {
               phase = "logout and account gate";
               const logout = await context.request.post(origin + "/auth/logout", { maxRedirects: 0 });
               assert.ok([302, 303, 307, 308].includes(logout.status()), "logout did not redirect");
               assert.equal(await go("/account"), "/login");
             }
+            if (prototypeDisabled) return "Hosted prototype HTML and RSC denied; existing role and catalog checks completed";
             return catalogFixtures ?
               "HTML, RSC, Studio gate, catalog projection and cache, navigation and session checks" :
               "HTML, inline and standalone RSC, role boundaries, navigation and session checks";

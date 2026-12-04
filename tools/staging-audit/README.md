@@ -86,3 +86,12 @@ concurrency checks without a website build. The browser lane uses installed
 Chrome and writes PNGs under `/tmp/tlc-a11-screenshots`. Set
 `TLC_PROTOTYPE_ARTIFACTS` to another `/tmp/tlc-a11-*` directory if needed. The
 default hosted audit remains read-only and does not run the prototype.
+
+For a separately approved hosted deployment that includes the ordering code,
+add `--prototype-disabled` to the read-only staging audit. Use it alongside
+`--sanity-private --catalog-fixtures --member-usability`. The audit checks the
+exact deployed Git source for the Vercel and local database guards and Studio
+publication gates. Signed-out and attended browser checks use only GET requests
+against the prototype routes, inspect HTML and RSC payloads, and reject
+unexpected availability. The audit never calls the prototype submission action
+or writes an order. The established synthetic login/logout behavior is unchanged.

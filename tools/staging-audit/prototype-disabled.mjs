@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { findings, origin } from "./core.mjs";
+
+const actionPath = "app/(site)/(member)/merchandise/actions.ts";
+const gatePath = "lib/orders/environment.ts";
+const accessPath = "lib/orders/access.ts";
+const dbPath = "lib/orders/db.ts";
+export const disabledPaths = [
+  "/merchandise", "/merchandise/tlc-staging-grid-notebook", "/merchandise/tlc-staging-canvas-tote",
+  "/merchandise/image/notebook-cover", "/merchandise/cart", "/merchandise/review",
+  "/account/test-orders", "/account/test-orders/00000000-0000-4000-8000-000000000000"
+];
+
+export function assertPrototypeSource(readFile) {
+  const actions = readFile(actionPath);
+  const gate = readFile(gatePath);
+  const access = readFile(accessPath);
+  const db = readFile(dbPath);
+  if ([actions, gate, access, db].every(source => source === undefined)) return "Prototype submission action is absent at the tested revision";
+  assert.ok(actions && gate && access && db, "Incomplete prototype source boundary");
+  assert.match(gate, /env\.TLC_ORDER_PROTOTYPE !== "local" \|\| env\.VERCEL \|\| env\.VERCEL_ENV \|\| env\.VERCEL_URL/);
+  assert.match(gate, /127\\\.0\\\.0\\\.1\|localhost/);
+  assert.match(access, /if \(!localPrototypeEnvironment\(process\.env\)\) return null/);
+  assert.match(access, /!isPrototypeIdentity\(profile\.id, profile\.email\) \|\| !isActiveMember\(profile\)/);
+  assert.match(actions, /export async function submitPrototypeOrder[^\n]+\n  const member = await getPrototypeMember\(\);\n  if \(!member\) return/);
+  assert.match(db, /if \(!env\) throw new Error\("Prototype database is disabled\."\)/);
+  assert.match(db, /"-h", env\.socket, "-p", env\.port, "-U", "prototype_app", "-d", "tlc_prototype"/);
+  return "Deployment source denies Vercel runtime before the submission can reach the local database";
+}
+
+export function assertStudioSource(readFile) {
+  const config = readFile("sanity.config.ts");
+  const actions = readFile("sanity/catalog-actions.ts");
+  assert.match(readFile("sanity/structure.ts"), /\["menuProduct", "catalogCategory"\]\.includes\(type\)/);
+  assert.match(config, /newDocumentOptions: .*filter\(\(\{templateId\}\) => !catalogDocumentType\(templateId\)\)/);
+  assert.match(config, /actions: .*catalogActions\(actions, schemaType, versionType\)/);
+  assert.match(actions, /schemaType !== "menuProduct" \|\| !\["draft", "published"\]/);
+  assert.match(actions, /document\.catalogKind == null/);
+  assert.match(actions, /allowsLegacyPublication\(props\.id, \[props\.draft, props\.published, props\.version\]\) \? result : null/);
+}
+
+export function assertDisabledResponse({ path, role, status, location, body }) {
+  if (status !== 404) {
+    assert.ok(!role && path.startsWith("/account/test-orders") && [302, 303, 307, 308].includes(status) && location,
+      "Prototype route must be unavailable");
+    const redirect = new URL(location, origin);
+    assert.equal(redirect.origin, origin);
+    assert.equal(redirect.pathname, "/login");
+    assert.equal(redirect.searchParams.get("next"), path);
+  }
+  assert.deepEqual(findings(body, role), []);
+  assert.doesNotMatch(body, /Submit test order|Test order recorded|Browse test merchandise|tlcStagingFixture\.(?:notebook|tote)/);
+}
