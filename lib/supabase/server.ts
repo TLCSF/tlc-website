@@ -3,7 +3,6 @@ import { type ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies";
 import { unstable_noStore as noStore } from "next/cache";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
-import { createClient } from "@supabase/supabase-js";
 
 function getSupabaseEnv() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -16,20 +15,6 @@ function getSupabaseEnv() {
   }
 
   return { url, key };
-}
-
-function createSupabaseAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!url || !key) return null;
-
-  return createClient(url, key, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false
-    }
-  });
 }
 
 export async function createSupabaseServerClient() {
@@ -82,36 +67,18 @@ export async function getCurrentProfile() {
 
   const { data } = await supabase
     .from("profiles")
-    .select("*")
+    .select("id, email, role, approval, waiver")
     .eq("id", user.id)
     .maybeSingle();
 
   if (data) return data;
 
-  const admin = createSupabaseAdminClient();
-  if (admin) {
-    const { data: adminProfile } = await admin
-      .from("profiles")
-      .select("*")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    if (adminProfile) return adminProfile;
-  }
-
   return {
     id: user.id,
     email: user.email || "",
-    first_name: null,
-    last_name: null,
-    phone: null,
     role: "member_pending",
     approval: "pending",
     waiver: "not_started",
-    smartwaiver_participant_id: null,
-    smartwaiver_signed_at: null,
-    notes: null,
-    created_at: null,
     updated_at: null
   };
 }
@@ -131,6 +98,20 @@ export function isActiveMember(profile: {
   return hasRole && profile.approval === "approved" && waiverAccepted;
 }
 
-export function isStaff(profile: { role?: string | null } | null) {
-  return ["staff", "admin"].includes(profile?.role || "");
+export async function getStaffLookupClient() {
+  noStore();
+
+  if (
+    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  ) {
+    return null;
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) return null;
+
+  const { data: allowed, error: permissionError } = await supabase.rpc("can_lookup_members");
+  return !permissionError && allowed === true ? supabase : null;
 }

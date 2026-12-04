@@ -26,8 +26,9 @@ cp .env.example .env.local
 
 3. Fill in Sanity, Supabase, and Smartwaiver values in `.env.local`.
 
-   The member sacrament menu is temporarily open for client review by default. To restore
-   the member gate after review, set:
+   The member menu requires active membership by default. Leave the review switch unset
+   or set it to `false` on production. Setting it to `true` bypasses membership for the
+   catalog, so use it only in an isolated review environment with synthetic content.
 
 ```bash
 MENU_OPEN_FOR_CLIENT_REVIEW=false

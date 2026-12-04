@@ -1,0 +1,49 @@
+\set ON_ERROR_STOP on
+\conninfo
+
+-- Require a direct TLS connection to the independently verified staging ref.
+select :'staging_ref' ~ '^[a-z0-9]+$'
+   and :'production_ref' ~ '^[a-z0-9]+$'
+   and :'staging_ref' <> :'production_ref'
+   and :'HOST' = 'db.' || :'staging_ref' || '.supabase.co'
+   and :'DBNAME' = 'postgres'
+   and coalesce((select ssl from pg_stat_ssl where pid = pg_backend_pid()), false)
+   as target_matches
+\gset
+\if :target_matches
+\else
+  \echo Target check failed. No database changes attempted.
+  select 1 / 0;
+\endif
+
+-- Stop before creating anything if the application schema is already present.
+select to_regclass('auth.users') is not null
+   and to_regclass('public.profiles') is null
+   and to_regclass('public.member_events') is null
+   and to_regclass('public.admin_audit_log') is null
+   and to_regtype('public.member_role') is null
+   and to_regtype('public.waiver_status') is null
+   and to_regtype('public.approval_status') is null
+   and not exists (
+     select 1 from pg_trigger
+     where tgrelid = to_regclass('auth.users')
+       and tgname = 'on_auth_user_created' and not tgisinternal
+   ) as target_empty
+\gset
+\if :target_empty
+\else
+  \echo Staging database is not in the expected uninitialized state.
+  select 1 / 0;
+\endif
+
+begin;
+set local search_path = public, extensions;
+\ir ../schema.sql
+commit;
+
+\ir ../migrations/202608210001_add_legacy_verified_waiver.sql
+\ir ../migrations/202612030001_harden_profile_access.sql
+
+begin;
+\ir grants.sql
+commit;

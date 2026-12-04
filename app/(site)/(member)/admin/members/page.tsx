@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { MemberShell } from "@/components/member-shell";
-import { createSupabaseServerClient, getCurrentProfile, isStaff } from "@/lib/supabase/server";
+import { getStaffLookupClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Member Admin",
@@ -13,17 +13,14 @@ export default async function MemberAdminPage({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  const profile = await getCurrentProfile();
-  if (process.env.NEXT_PUBLIC_SUPABASE_URL && !isStaff(profile)) {
-    redirect("/account");
-  }
+  const supabase = await getStaffLookupClient();
+  if (!supabase) redirect("/account");
 
   const params = await searchParams;
   const q = params.q || "";
   let members: Array<Record<string, string | null>> = [];
 
-  if (q && process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    const supabase = await createSupabaseServerClient();
+  if (q) {
     const { data } = await supabase
       .from("profiles")
       .select("email, first_name, last_name, role, approval, waiver")
