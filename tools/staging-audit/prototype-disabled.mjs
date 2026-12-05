@@ -39,8 +39,26 @@ export function assertStudioSource(readFile) {
   assert.match(actions, /allowsLegacyPublication\(props\.id, \[props\.draft, props\.published, props\.version\]\) \? result : null/);
 }
 
-export function assertDisabledResponse({ path, role, status, location, body }) {
-  if (status !== 404) {
+// React Flight encodes errors as <hex row ID>:E<JSON>. A digest in a
+// model row or ordinary text is not evidence that the route failed closed.
+function hasStreamedNotFound(body) {
+  const errors = body.split(/\r?\n/).filter(line => /^[a-f0-9]+:E/.test(line));
+  if (errors.length !== 1) return false;
+  try {
+    return JSON.parse(errors[0].slice(errors[0].indexOf(":E") + 2))?.digest === "NEXT_HTTP_ERROR_FALLBACK;404";
+  } catch {
+    return false;
+  }
+}
+
+export function assertDisabledResponse({ path, role, status, location, body, rsc, contentType, cacheControl }) {
+  if (status === 200) {
+    assert.ok(rsc && !location && /^text\/x-component(?:\s*;|$)/i.test(contentType ?? "") &&
+      hasStreamedNotFound(body), "Prototype route returned a successful response without a streamed RSC 404");
+    const directives = new Set((cacheControl ?? "").split(",").map(value => value.trim().toLowerCase()));
+    assert.ok(directives.has("private") && directives.has("no-store") && !directives.has("public"),
+      "Streamed prototype denial must be private and no-store");
+  } else if (status !== 404) {
     assert.ok(!role && path.startsWith("/account/test-orders") && [302, 303, 307, 308].includes(status) && location,
       "Prototype route must be unavailable");
     const redirect = new URL(location, origin);

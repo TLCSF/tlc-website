@@ -254,7 +254,9 @@ export async function browserAudit(check, password, loginMode, memberUsability =
                 for (const headers of [{}, { RSC: "1" }]) {
                   const response = await context.request.get(origin + path, { headers, maxRedirects: 0, timeout: 15000 });
                   assertDisabledResponse({
-                    path, role, status: response.status(), location: response.headers().location, body: await response.text()
+                    path, role, status: response.status(), location: response.headers().location, body: await response.text(),
+                    rsc: headers.RSC === "1", contentType: response.headers()["content-type"],
+                    cacheControl: response.headers()["cache-control"]
                   });
                 }
               }
