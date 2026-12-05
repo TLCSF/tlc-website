@@ -6,12 +6,13 @@ import type { Receipt, ReceiptLine } from "./rules";
 const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'";
 const json = (value: unknown) => `convert_from(decode('${Buffer.from(JSON.stringify(value)).toString("base64")}', 'base64'), 'UTF8')::jsonb`;
 
-async function query<T>(sql: string): Promise<T> {
+async function query<T>(sql: string, staffRead = false): Promise<T> {
   const env = localPrototypeEnvironment(process.env);
   if (!env) throw new Error("Prototype database is disabled.");
   return new Promise((resolve, reject) => {
     const child = spawn(env.psql, ["-X", "-qAt", "-w", "-v", "ON_ERROR_STOP=1",
-      "-h", env.socket, "-p", env.port, "-U", "prototype_app", "-d", "tlc_prototype"], {
+      "-h", env.socket, "-p", env.port,
+      ...(staffRead ? ["-U", "prototype_staff_app"] : ["-U", "prototype_app"]), "-d", "tlc_prototype"], {
       env: { NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH, PGCONNECT_TIMEOUT: "3", PGOPTIONS: "-c statement_timeout=5000" },
       stdio: ["pipe","pipe","pipe"], timeout: 9000
     });
@@ -62,4 +63,12 @@ export function getOrders(member: string, id?: string) {
          from public.prototype_order_lines l where l.order_id = o.id) lines
       from public.prototype_orders o ${byId} order by o.created_at desc limit 50
     ) row;`);
+}
+
+type StaffOperation = "permissions" | "orders.list" | "orders.detail" | "activity.list";
+
+export function readPrototypeStaff<T>(actor: string, operation: StaffOperation, reference?: string, offset = 0) {
+  return query<T | null>(`select coalesce(prototype_private.staff_read(
+    ${literal(actor)}::uuid, ${literal(operation)}, ${reference ? literal(reference) : "null"}::uuid,
+    ${literal(String(offset))}::integer), 'null'::jsonb);`, true);
 }

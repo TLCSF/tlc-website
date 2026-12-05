@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCatalog } from "../../lib/catalog/read.ts";
 import { fixtures, sanityProbe, hasPrivateAnonymousEvidence, isVerifiedPrivateAcl } from "./sanity-privacy.mjs";
-import { disabledPaths, assertPrototypeSource, assertStudioSource } from "./prototype-disabled.mjs";
+import { disabledPaths, staffDisabledPaths, assertPrototypeSource, assertStudioSource } from "./prototype-disabled.mjs";
 import { origin, baseline, production, stagingHosts, validGenerated, findings, protectedPaths } from "./core.mjs";
 
 const { values: opts } = parseArgs({ options: {
@@ -176,6 +176,7 @@ if (vercelKey && deploymentId) {
 }
 
 let prototypeSourceVerified = true;
+let staffRoutes = [];
 if (opts["prototype-disabled"]) {
   const git = (args) => execFileSync("git", args, {
     cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8",
@@ -186,6 +187,7 @@ if (opts["prototype-disabled"]) {
   prototypeSourceVerified = await check("Read-only hosted submission guard", () => {
     assert.ok(verifiedRevision && verifiedDeployment, "Expected verified hosted source revision");
     files = new Set(git(["ls-tree", "-r", "--name-only", opts.sha]).trim().split("\n"));
+    if (files.has("app/(site)/(member)/admin/test-orders/page.tsx")) staffRoutes = staffDisabledPaths;
     return assertPrototypeSource(readFile);
   });
   const studioVerified = await check("Hosted Studio creation and publishing source", () => {
@@ -195,7 +197,7 @@ if (opts["prototype-disabled"]) {
   });
   prototypeSourceVerified &&= studioVerified;
 }
-const signedOutPaths = ["/", ...protectedPaths, ...(opts["prototype-disabled"] ? disabledPaths : [])];
+const signedOutPaths = ["/", ...protectedPaths, ...(opts["prototype-disabled"] ? [...disabledPaths, ...staffRoutes] : [])];
 let allGated = true;
 for (const host of checkedHosts) {
   const gated = await check(`Vercel signed-out protection: ${host}`, async () => {
@@ -325,7 +327,7 @@ if (opts.browser && verifiedRevision && verifiedDeployment && protectionVerified
   else {
     try {
       const { browserAudit } = await import("./browser.mjs");
-      await browserAudit(check, password, opts["login-mode"], opts["member-usability"], opts["catalog-fixtures"], opts["prototype-disabled"]);
+      await browserAudit(check, password, opts["login-mode"], opts["member-usability"], opts["catalog-fixtures"], opts["prototype-disabled"], staffRoutes);
     } catch {
       note("Authenticated browser suite", "blocked", "Chrome launch or normal Vercel sign-in did not complete");
     }

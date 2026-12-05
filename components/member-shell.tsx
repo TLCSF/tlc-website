@@ -51,6 +51,10 @@ export async function MemberShell({
                 {item.label}
               </Link>
             ))}
+            {showStaffLink && <Link href="/admin" prefetch={false}
+              className="rounded-md border border-ink/15 bg-paper px-3 py-2 text-sm font-medium hover:bg-linen">
+              Staff operations
+            </Link>}
             {showStaffLink && (
               <Link
                 href="/admin/members"

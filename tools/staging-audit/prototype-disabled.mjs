@@ -11,6 +11,9 @@ export const disabledPaths = [
   "/account/test-orders", "/account/test-orders/00000000-0000-4000-8000-000000000000"
 ];
 
+export const staffDisabledPaths = ["/admin/test-orders",
+  "/admin/test-orders/00000000-0000-4000-8000-000000000000", "/admin/test-activity"];
+
 export function assertPrototypeSource(readFile) {
   const actions = readFile(actionPath);
   const gate = readFile(gatePath);
@@ -24,7 +27,11 @@ export function assertPrototypeSource(readFile) {
   assert.match(access, /!isPrototypeIdentity\(profile\.id, profile\.email\) \|\| !isActiveMember\(profile\)/);
   assert.match(actions, /export async function submitPrototypeOrder[^\n]+\n  const member = await getPrototypeMember\(\);\n  if \(!member\) return/);
   assert.match(db, /if \(!env\) throw new Error\("Prototype database is disabled\."\)/);
-  assert.match(db, /"-h", env\.socket, "-p", env\.port, "-U", "prototype_app", "-d", "tlc_prototype"/);
+  assert.ok(
+    /"-h", env\.socket, "-p", env\.port, "-U", "prototype_app", "-d", "tlc_prototype"/.test(db) ||
+    /"-h", env\.socket, "-p", env\.port,\s+\.\.\.\(staffRead \? \["-U", "prototype_staff_app"\] : \["-U", "prototype_app"\]\), "-d", "tlc_prototype"/.test(db),
+    "Expected the prototype Unix-socket database and explicit local roles"
+  );
   return "Deployment source denies Vercel runtime before the submission can reach the local database";
 }
 
@@ -67,5 +74,5 @@ export function assertDisabledResponse({ path, role, status, location, body, rsc
     assert.equal(redirect.searchParams.get("next"), path);
   }
   assert.deepEqual(findings(body, role), []);
-  assert.doesNotMatch(body, /Submit test order|Test order recorded|Browse test merchandise|tlcStagingFixture\.(?:notebook|tote)/);
+  assert.doesNotMatch(body, /Submit test order|Test order recorded|Browse test merchandise|Find receipt|No test orders yet|No test activity on this page|tlcStagingFixture\.(?:notebook|tote)/);
 }

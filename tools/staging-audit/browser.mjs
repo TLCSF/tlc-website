@@ -36,7 +36,7 @@ const expectedBlocked = (url, resourceType) =>
   url.origin === "https://use.typekit.net" && url.pathname === "/cdo5pyx.css" &&
   resourceType === "stylesheet";
 
-export async function browserAudit(check, password, loginMode, memberUsability = false, catalogFixtures = false, prototypeDisabled = false) {
+export async function browserAudit(check, password, loginMode, memberUsability = false, catalogFixtures = false, prototypeDisabled = false, staffRoutes = []) {
   const attended = loginMode === "regular-chrome" ? await openAttendedChrome() : null;
   const browser = attended?.browser ?? await chromium.launch({ channel: "chrome", headless: false });
   let state;
@@ -250,7 +250,7 @@ export async function browserAudit(check, password, loginMode, memberUsability =
 
             if (prototypeDisabled) {
               phase = "hosted prototype routes remain read-only and disabled";
-              for (const path of disabledPaths) {
+              for (const path of [...disabledPaths, ...staffRoutes]) {
                 for (const headers of [{}, { RSC: "1" }]) {
                   const response = await context.request.get(origin + path, { headers, maxRedirects: 0, timeout: 15000 });
                   assertDisabledResponse({
