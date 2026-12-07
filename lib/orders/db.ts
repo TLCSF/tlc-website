@@ -72,3 +72,23 @@ export function readPrototypeStaff<T>(actor: string, operation: StaffOperation, 
     ${literal(actor)}::uuid, ${literal(operation)}, ${reference ? literal(reference) : "null"}::uuid,
     ${literal(String(offset))}::integer), 'null'::jsonb);`, true);
 }
+
+export function recordDeliveryOrder(member: string, key: string, hash: string, lines: ReceiptLine[],
+  destination: { destination: string; policy: string; feeMinor: number }) {
+  return query<string>(`select to_json(prototype_private.record_delivery(
+    ${literal(member)}::uuid, ${literal(key)}::uuid, ${literal(hash)}, ${json(lines)},
+    ${literal(destination.destination)}, ${literal(destination.policy)}, ${Number(destination.feeMinor)}));`);
+}
+
+export function getOwnerDelivery<T>(actor: string, reference: string) {
+  return query<T | null>(`select coalesce(prototype_private.owner_delivery(
+    ${literal(actor)}::uuid, ${literal(reference)}::uuid), 'null'::jsonb);`);
+}
+
+export function staffDelivery<T>(actor: string, operation: "permissions" | "list" | "detail" | "advance" | "retry",
+  options: { id?: string; offset?: number; attempt?: string; expected?: string; next?: string } = {}) {
+  const nullable = (value?: string) => value === undefined ? "null" : literal(value);
+  return query<T | null>(`select coalesce(prototype_private.staff_delivery(
+    ${literal(actor)}::uuid, ${literal(operation)}, ${nullable(options.id)}::uuid, ${Number(options.offset ?? 0)},
+    ${nullable(options.attempt)}::uuid, ${nullable(options.expected)}, ${nullable(options.next)}), 'null'::jsonb);`, true);
+}

@@ -6,13 +6,18 @@ import {useEffect,useState} from "react";
 import {reviewPrototypeCart,submitPrototypeOrder} from "@/app/(site)/(member)/merchandise/actions";
 import {actionStyle} from "./frame";
 import {clearSubmission,readCart,saveCart,submissionKey} from "./storage";
-import {maxVariantQuantity,reviewError,usd,type CartLine,type OrderQuote} from "@/lib/orders/rules";
+import {maxVariantQuantity,reviewError,usd,type CartLine} from "@/lib/orders/rules";
 
+import { destinations } from "@/lib/delivery/policy";
+
+type ReviewQuote = NonNullable<Awaited<ReturnType<typeof reviewPrototypeCart>>["quote"]>;
 type Label = {variantId:string;title:string;label:string};
-export function PrototypeCart({member,labels,review}: {member:string;labels:Label[];review:boolean}) {
+export function PrototypeCart({member,labels,review,deliveryEnabled=false}: {member:string;labels:Label[];review:boolean;deliveryEnabled?:boolean}) {
   const router = useRouter();
   const [lines,setLines] = useState<CartLine[]>([]);
-  const [quote,setQuote] = useState<OrderQuote>();
+  const [quote,setQuote] = useState<ReviewQuote>();
+  const [destination,setDestination] = useState("");
+  const [revision,setRevision] = useState(0);
   const [error,setError] = useState("");
   const [ready,setReady] = useState(false);
   const [saving,setSaving] = useState(false);
@@ -22,7 +27,7 @@ export function PrototypeCart({member,labels,review}: {member:string;labels:Labe
     const current=readCart(member);
     setLines(current);
     if (!review || !current.length) setReady(true);
-    else void reviewPrototypeCart(current).then(result=>{
+    else void reviewPrototypeCart(current,destination || undefined).then(result=>{
       if (!active) return;
       if (result.quote) setQuote(result.quote);
       else setError(result.error || "Review is unavailable.");
@@ -31,7 +36,7 @@ export function PrototypeCart({member,labels,review}: {member:string;labels:Labe
       if (active) { setError("Review is unavailable."); setReady(true); }
     });
     return ()=>{active=false;};
-  },[member,review]);
+  },[member,review,destination,revision]);
 
   function edit(next:CartLine[]) {
     saveCart(member,next);
@@ -44,7 +49,7 @@ export function PrototypeCart({member,labels,review}: {member:string;labels:Labe
     setSaving(true);
     setError("");
     try {
-      const result=await submitPrototypeOrder(lines,submissionKey(member,quote.fingerprint),quote.fingerprint);
+      const result=await submitPrototypeOrder(lines,submissionKey(member,quote.fingerprint),quote.fingerprint,destination || undefined);
       if (!result.id) {
         setError(result.error || "Submission is unavailable.");
         if (result.error === reviewError) setQuote(undefined);
@@ -84,19 +89,36 @@ export function PrototypeCart({member,labels,review}: {member:string;labels:Labe
       </ul>
       <Link className={`${actionStyle} mt-5`} href="/merchandise/review">Review test order</Link>
     </>}
+    {review && deliveryEnabled && lines.length > 0 && <div className="mb-5 rounded-lg bg-paper p-4">
+      <label className="grid gap-2 font-semibold">Local delivery simulation
+        <select className="min-h-11 rounded border border-ink/20 px-3" value={destination} disabled={saving}
+          onChange={event=>{setQuote(undefined);setError("");setReady(false);setDestination(event.target.value);}}>
+          <option value="">No simulated delivery</option>
+          {destinations.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </label>
+      {quote?.delivery && <p role="status" className="mt-2">Eligible for local simulation.</p>}
+    </div>}
     {review && quote && <>
       <ul className="divide-y divide-ink/15 rounded-lg border border-ink/10 bg-paper px-4 sm:px-6">
         {quote.lines.map(line=><li key={line.variantId} className="flex items-baseline justify-between gap-3 py-5">
           <div><p className="font-serif text-xl">{line.title}</p><p className="text-sm">{line.label} × {line.quantity}</p></div>
           <span>{usd(line.quantity*line.unitMinor)}</span>
         </li>)}
-        <li className="flex items-baseline justify-between gap-3 py-5 font-semibold"><span>Test total</span><span>{usd(quote.totalMinor)}</span></li>
+        <li className="flex items-baseline justify-between gap-3 py-5 font-semibold"><span>{quote.delivery ? "Merchandise subtotal" : "Test total"}</span><span>{usd(quote.totalMinor)}</span></li>
       </ul>
+      {quote.delivery && <div className="grid gap-2 rounded-lg bg-paper p-4">
+        <p>Simulated fee {usd(quote.delivery.feeMinor)}</p>
+        <p className="font-semibold">Simulated total {usd(quote.totalMinor + quote.delivery.feeMinor)}</p>
+      </div>}
       <div className="mt-5 flex flex-wrap items-center gap-4">
         <button className={actionStyle} type="button" disabled={saving} onClick={()=>void submit()}>{saving ? "Submitting…" : "Submit test order"}</button>
         <Link className="underline" href="/merchandise/cart">Edit cart</Link>
       </div>
     </>}
-    {review && ready && !quote && lines.length > 0 && <Link className="underline" href="/merchandise/cart">Return to cart</Link>}
+    {review && ready && !quote && lines.length > 0 && <div className="flex gap-4">
+      <button className="underline" onClick={()=>{setError("");setReady(false);setRevision(value=>value+1);}}>Review again</button>
+      <Link className="underline" href="/merchandise/cart">Return to cart</Link>
+    </div>}
   </section>;
 }

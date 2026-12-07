@@ -188,6 +188,8 @@ if (opts["prototype-disabled"]) {
     assert.ok(verifiedRevision && verifiedDeployment, "Expected verified hosted source revision");
     files = new Set(git(["ls-tree", "-r", "--name-only", opts.sha]).trim().split("\n"));
     if (files.has("app/(site)/(member)/admin/test-orders/page.tsx")) staffRoutes = staffDisabledPaths;
+    if (files.has("app/(site)/(member)/admin/test-deliveries/page.tsx")) staffRoutes = [...staffRoutes,
+      "/admin/test-deliveries", "/admin/test-deliveries/00000000-0000-4000-8000-000000000000"];
     return assertPrototypeSource(readFile);
   });
   const studioVerified = await check("Hosted Studio creation and publishing source", () => {

@@ -74,5 +74,5 @@ export function assertDisabledResponse({ path, role, status, location, body, rsc
     assert.equal(redirect.searchParams.get("next"), path);
   }
   assert.deepEqual(findings(body, role), []);
-  assert.doesNotMatch(body, /Submit test order|Test order recorded|Browse test merchandise|Find receipt|No test orders yet|No test activity on this page|tlcStagingFixture\.(?:notebook|tote)/);
+  assert.doesNotMatch(body, /Submit test order|Test order recorded|Browse test merchandise|Find receipt|Find delivery|Advance simulation|Retry simulation|No test orders yet|No test activity on this page|tlcStagingFixture\.(?:notebook|tote)/);
 }
