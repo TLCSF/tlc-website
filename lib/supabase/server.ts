@@ -64,6 +64,8 @@ export async function createSupabaseServerClient() {
   );
 }
 
+const currentProfileColumns = "email, role, approval, waiver";
+
 export async function getCurrentProfile() {
   noStore();
 
@@ -82,7 +84,7 @@ export async function getCurrentProfile() {
 
   const { data } = await supabase
     .from("profiles")
-    .select("*")
+    .select(currentProfileColumns)
     .eq("id", user.id)
     .maybeSingle();
 
@@ -92,7 +94,7 @@ export async function getCurrentProfile() {
   if (admin) {
     const { data: adminProfile } = await admin
       .from("profiles")
-      .select("*")
+      .select(currentProfileColumns)
       .eq("id", user.id)
       .maybeSingle();
 
@@ -100,19 +102,10 @@ export async function getCurrentProfile() {
   }
 
   return {
-    id: user.id,
     email: user.email || "",
-    first_name: null,
-    last_name: null,
-    phone: null,
     role: "member_pending",
     approval: "pending",
-    waiver: "not_started",
-    smartwaiver_participant_id: null,
-    smartwaiver_signed_at: null,
-    notes: null,
-    created_at: null,
-    updated_at: null
+    waiver: "not_started"
   };
 }
 
@@ -131,6 +124,6 @@ export function isActiveMember(profile: {
   return hasRole && profile.approval === "approved" && waiverAccepted;
 }
 
-export function isStaff(profile: { role?: string | null } | null) {
-  return ["staff", "admin"].includes(profile?.role || "");
+export function isStaff(profile: { role?: string | null; approval?: string | null } | null) {
+  return profile?.approval === "approved" && ["staff", "admin"].includes(profile.role || "");
 }

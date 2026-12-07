@@ -14,7 +14,7 @@ export default async function MemberAdminPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const profile = await getCurrentProfile();
-  if (process.env.NEXT_PUBLIC_SUPABASE_URL && !isStaff(profile)) {
+  if (!isStaff(profile)) {
     redirect("/account");
   }
 
