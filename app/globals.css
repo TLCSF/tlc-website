@@ -149,3 +149,8 @@ button,
 .prose-tlc li::marker {
   color: var(--color-gold);
 }
+
+/* Keep the catalog navigator above products after the site header scrolls away. */
+body:has([data-catalog-navigation]) [data-site-header]:not(.mobile-nav-drawer) {
+  position: relative;
+}

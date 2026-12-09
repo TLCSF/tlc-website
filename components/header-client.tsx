@@ -44,6 +44,7 @@ export function HeaderClient({ isLoggedIn }: { isLoggedIn: boolean }) {
 
   return (
     <header
+      data-site-header
       className={`border-b border-creme/10 bg-black text-creme ${
         open
           ? "mobile-nav-drawer z-50 lg:sticky lg:top-0 lg:h-auto lg:overflow-visible"
