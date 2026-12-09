@@ -14,10 +14,15 @@ export function CatalogCategoryNavigation({ categories, label }: { categories: C
       const section = document.getElementById(id);
       return section ? [section] : [];
     });
+    const siteHeader = document.querySelector<HTMLElement>("[data-site-header]");
     let frame = 0;
 
     function updateActive() {
-      const visibleTop = (bar.current?.getBoundingClientRect().bottom ?? 0) + 16;
+      const bounds = bar.current?.getBoundingClientRect();
+      const headerHeight = siteHeader?.offsetHeight ?? 0;
+      const offset = Math.min(0, Math.max(0, bounds?.top ?? headerHeight) - headerHeight);
+      siteHeader?.style.setProperty("--catalog-header-offset", `${offset}px`);
+      const visibleTop = (bounds?.bottom ?? 0) + 16;
       let current = sections[0];
       for (const section of sections) {
         if (section.getBoundingClientRect().top > visibleTop) break;
@@ -36,6 +41,7 @@ export function CatalogCategoryNavigation({ categories, label }: { categories: C
     window.addEventListener("resize", scheduleUpdate);
     return () => {
       cancelAnimationFrame(frame);
+      siteHeader?.style.removeProperty("--catalog-header-offset");
       window.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener("resize", scheduleUpdate);
     };
@@ -62,7 +68,7 @@ export function CatalogCategoryNavigation({ categories, label }: { categories: C
         {categories.map(({ id, title }) => (
           <a key={id} href={`#${id}`} aria-current={id === activeId ? "location" : undefined}
             className="flex shrink-0 items-center border-b-2 border-transparent px-0.5 font-semibold text-ink/75 hover:text-ink focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-moss aria-[current=location]:border-moss aria-[current=location]:text-moss">
-            {title}
+            {title === "Miscellaneous" ? "Misc." : title}
           </a>
         ))}
       </div>

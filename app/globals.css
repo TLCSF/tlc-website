@@ -150,7 +150,7 @@ button,
   color: var(--color-gold);
 }
 
-/* Keep the catalog navigator above products after the site header scrolls away. */
-body:has([data-catalog-navigation]) [data-site-header]:not(.mobile-nav-drawer) {
-  position: relative;
+/* The category bar pushes the sticky site header out of the viewport. */
+body:has([data-catalog-navigation]) [data-site-header]:not(.mobile-nav-drawer):not(:has(:focus-visible)) {
+  transform: translateY(var(--catalog-header-offset, 0px));
 }
